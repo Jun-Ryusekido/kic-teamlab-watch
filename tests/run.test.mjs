@@ -74,15 +74,40 @@ test('3月の文言だけが出た場合も通知。本文に「月見出しで�
   assert.equal(w.sent.length, 1); assert.match(w.sent[0].text, /文言として出現/);
 });
 
-test('送信に失敗したら「通知済み」にせず、次の回で再送(成功後は1回だけ)', async () => {
+test('送信に失敗したら「通知済み」にせず検知は記録。失敗終了はその回だけ。以降は失敗にせず、送信できるようになったら1通だけ送る', async () => {
   const w = makeWorld({ page: withExtraMonth(realHtml(), '2027-03'), resendOk: false }); const st = emptyState(); st.knownMonths = ['2026-12', '2027-01', '2027-02'];
-  let r = await step(w, st, '2026-12-26 10:00');
-  assert.equal(r.failed, true); assert.equal(st.notifiedAt, null); assert.ok(st.pendingNotice);
-  r = await step(w, st, '2026-12-26 10:01'); assert.equal(r.failed, true); // 枠に関係なく再試行
+  const logs = []; const run = (t) => runOnce({ config, state: st, now: jst(t), env, fetchImpl: w.fetch, log: (m) => logs.push(m) });
+  let r = await run('2026-12-26 10:00');
+  assert.equal(r.failed, true); assert.equal(st.notifiedAt, null); assert.ok(st.pendingNotice, '検知が記録されていない');
+  assert.ok(logs.some((l) => l.startsWith('::error::') && l.includes('3月開放を検知。メール未送信')), logs.join('\n'));
+  // 以降(複数の枠)は、送信に失敗し続けても「失敗終了」にしない・ページも取りに行かない
+  const fetchesAfterDetect = w.pageFetches;
+  for (const t of ['2026-12-26 10:01', '2026-12-26 10:05', '2026-12-26 10:10', '2026-12-26 11:00', '2026-12-27 09:00']) { r = await run(t); assert.equal(r.failed, false, t); }
+  assert.equal(w.pageFetches, fetchesAfterDetect); assert.equal(w.sent.length, 0);
+  assert.ok(logs.some((l) => l.startsWith('::warning::') && l.includes('メール未送信')));
+  // 送信できるようになったら、次の枠で1通だけ送って通知済みになり、以後は何もしない
   w.resendOk = true;
-  r = await step(w, st, '2026-12-26 10:02');
-  assert.equal(w.sent.length, 1); assert.ok(st.notifiedAt); assert.equal(st.pendingNotice, null); assert.equal(r.done, true);
-  await step(w, st, '2026-12-26 10:10'); assert.equal(w.sent.length, 1);
+  r = await run('2026-12-27 09:05');
+  assert.equal(w.sent.length, 1); assert.ok(st.notifiedAt); assert.equal(st.pendingNotice, null); assert.equal(r.done, true); assert.equal(r.failed, false);
+  await run('2026-12-27 09:10'); await run('2026-12-28 09:00'); assert.equal(w.sent.length, 1);
+});
+
+test('RESEND_API_KEY・MAIL_FROMが未設定: 検知した回だけ失敗終了(1回)、以降は失敗にならない。宛先・値はログに出ない', async () => {
+  const w = makeWorld({ page: withExtraMonth(realHtml(), '2027-03') }); const st = emptyState(); st.knownMonths = ['2026-12', '2027-01', '2027-02'];
+  const logs = []; let failures = 0;
+  for (let i = 0; i < 30; i++) { // 5分おき30回(2.5時間)
+    const t = jst('2026-12-26 10:00').getTime() + i * 5 * 60000;
+    const r = await runOnce({ config, state: st, now: new Date(t), env: {}, fetchImpl: w.fetch, log: (m) => logs.push(m) });
+    if (r.failed) failures++;
+  }
+  assert.equal(failures, 1, '失敗終了は1回だけのはず');
+  assert.equal(w.sent.length, 0); assert.equal(st.notifiedAt, null); assert.ok(st.pendingNotice);
+  const text = logs.join('\n');
+  assert.match(text, /3月開放を検知。メール未送信/); assert.match(text, /RESEND_API_KEY/);
+  for (const v of [...config.noticeRecipients, config.adminRecipient, 'SAMPLE_001', config.noticeSubject]) assert.ok(!text.includes(v), '出てはいけない値: ' + v);
+  // 設定したあと(12/25以降を想定)は、自動で1通送信
+  const later = await runOnce({ config, state: st, now: jst('2026-12-27 10:00'), env, fetchImpl: w.fetch, log: quiet });
+  assert.equal(w.sent.length, 1); assert.equal(later.done, true);
 });
 
 test('壊れた時の検知: 5回連続は送らない・6回目で管理者だけに1通・以後は送らない・回復後の再発では再度', async () => {

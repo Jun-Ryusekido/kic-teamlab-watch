@@ -37,6 +37,8 @@ export async function fetchPage(url, fetchImpl = fetch) {
   throw lastErr;
 }
 
+const monthLabel = (config) => String(Number(config.targetMonth.slice(5))) + '月';
+
 /** 1回分の処理。副作用(取得・メール送信)は引数で差し替え可能(テスト用) */
 export async function runOnce({ config, state, now, env, fetchImpl = fetch, log = console.log, redact = (x) => x }) {
   const out = { state, sent: [], done: false, keepalive: false, failed: false };
@@ -49,13 +51,16 @@ export async function runOnce({ config, state, now, env, fetchImpl = fetch, log 
   const gate = shouldCheck(now, state.lastBucketKey, config.stopAfter);
   if (gate.ended) { log(gate.reason); out.done = true; return out; }
 
-  // 2) 前回の通知送信に失敗していたら、確認の枠に関係なく再送を試みる(通知は、成功するまで繰り返す=成功後は1回だけ)
+  // 2) 検知済みでメール未送信(Resend未設定など)の間: ページは見に行かず、確認の枠ごとにメール送信だけをこっそり再試行する。
+  //    ここでの失敗は「失敗終了」にしない(失敗通知は、検知した最初の1回だけ)。送信できたら通知済みにして終わる
   if (state.pendingNotice) {
+    if (!gate.check) { log(`検知済み・メール未送信。再試行しない(${gate.reason}) JST ${at.text}`); return out; }
+    state.lastBucketKey = gate.bucketKey; state.lastCheckedAt = now.toISOString();
     try {
       await sendMail(config, buildNoticeMail(config, { ...state.pendingNotice, from }), { ...sendOpts, idempotencyKey: 'teamlab-notice-' + config.targetMonth });
       state.notifiedAt = now.toISOString(); state.notifiedConditions = state.pendingNotice.detection.conditions.map((c) => c.id);
-      state.pendingNotice = null; out.sent.push('notice(retry)'); out.done = true; log('通知メールを再送して成功');
-    } catch (e) { out.failed = true; log(`::error::通知メールの再送に失敗: ${e.message}`); }
+      state.pendingNotice = null; out.sent.push('notice(retry)'); out.done = true; log('検知済みだったメールを、再試行で送信できました(これで通知済み)');
+    } catch (e) { log(`::warning::${monthLabel(config)}開放を検知済み・メール未送信(再試行も失敗: ${e.message})。送信設定ができ次第、自動で送ります`); }
     return out;
   }
 
@@ -89,13 +94,18 @@ export async function runOnce({ config, state, now, env, fetchImpl = fetch, log 
   log(`月: ${parsed.months.join(',')} / スライド${parsed.sliderSetCount}枚 / 日の内訳 ${JSON.stringify(parsed.dayCounts)} / 開放=${detection.opened}`);
   if (!detection.opened) return out;
 
-  // 6) 通知(1回だけ)。送信成功を確認してから「通知済み」を記録。失敗時は pendingNotice に残して次回再送
+  // 6) 通知(1回だけ)。送信成功を確認してから「通知済み」を記録。
+  //    失敗したら pendingNotice に残し(=検知済みの記録)、この回だけ「失敗終了」にする(GitHubの失敗通知メールで知らせるため)。以降の回は失敗にしない
   const notice = { detection, detectedAtText: at.text };
   try {
     await sendMail(config, buildNoticeMail(config, { ...notice, from }), { ...sendOpts, idempotencyKey: 'teamlab-notice-' + config.targetMonth });
     state.notifiedAt = now.toISOString(); state.notifiedConditions = detection.conditions.map((c) => c.id);
     out.sent.push('notice'); out.done = true; log('通知メールを送信しました: ' + state.notifiedConditions.join(','));
-  } catch (e) { state.pendingNotice = notice; out.failed = true; log(`::error::通知メールの送信に失敗(次回再送): ${e.message}`); }
+  } catch (e) {
+    state.pendingNotice = notice; out.failed = true;
+    log(`::error::${monthLabel(config)}開放を検知。メール未送信。(検知した条件: ${detection.conditions.map((c) => c.id).join(',')} / 送信失敗の理由: ${e.message})`);
+    log(`::error::このメッセージは検知した最初の1回だけ失敗で知らせます。以降の実行は失敗にせず、メールの送信設定(RESEND_API_KEY・MAIL_FROM)ができ次第、自動で送ります。予約ページを直接確認してください。`);
+  }
   return out;
 }
 
