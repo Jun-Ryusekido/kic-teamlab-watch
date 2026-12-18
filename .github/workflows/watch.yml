@@ -1,0 +1,96 @@
+# teamLab Planets 団体予約ページの翌月開放を監視する。
+# cron は UTC。日本時間(JST=UTC+9)の日付ごとに「起動する回」だけを並べて、課金される実行回数を減らしている。
+#   JST 12/18〜12/20: 30分おき(毎時 :07 と :37)   = UTC 12/17 15:00 〜 12/20 14:59
+#   JST 12/21〜12/25: 10分おき(:03,:13,...,:53)    = UTC 12/20 15:00 〜 12/25 14:59
+#   JST 12/26 以降 :  5分おき(:01,:06,...,:56)     = UTC 12/25 15:00 〜 (3月まで)
+# 毎時 :00 は GitHub 側が混むので避けている。最終判断(今回は確認する回か)は src/schedule.mjs が日本時間で行う。
+# 実際の起動間隔は tests/cron.test.mjs が、この cron 表から自動で検証する。
+name: teamlab-watch
+
+on:
+  schedule:
+    # --- 30分おき(JST 12/18〜12/20) ---
+    - cron: '7,37 15-23 17 12 *'
+    - cron: '7,37 * 18,19 12 *'
+    - cron: '7,37 0-14 20 12 *'
+    # --- 10分おき(JST 12/21〜12/25) ---
+    - cron: '3-59/10 15-23 20 12 *'
+    - cron: '3-59/10 * 21-24 12 *'
+    - cron: '3-59/10 0-14 25 12 *'
+    # --- 5分おき(JST 12/26〜2027-3月) ---
+    - cron: '1-59/5 15-23 25 12 *'
+    - cron: '1-59/5 * 26-31 12 *'
+    - cron: '1-59/5 * * 1-3 *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check=通常の確認 / test-mail=テストメール(管理者宛てのみ・件名【テスト】) / test-failure-mail=故障通知のテスト(管理者宛てのみ)'
+        type: choice
+        default: check
+        options: [check, test-mail, test-failure-mail]
+
+permissions:
+  contents: write   # 状態(state ブランチ)の保存
+  actions: write    # 定期実行の再有効化・通知後の停止
+
+# 同時に2つ動かさない(状態の上書き防止)。待っている実行は最新の1つだけ残る
+concurrency:
+  group: teamlab-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      MAIL_FROM: ${{ secrets.MAIL_FROM }}
+      # 宛先・ツアーのリスト・メール文面(会社の情報)は、公開リポジトリのコードに書かず Secret から受け取る(Secretはログで伏せ字になる)
+      WATCH_CONFIG_JSON: ${{ secrets.WATCH_CONFIG_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: テストメール(手動実行のみ・状態は変更しない)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode != 'check'
+        run: node src/run.mjs "${{ inputs.mode }}"
+
+      - name: 状態を読む(state ブランチの state.json)
+        if: github.event_name != 'workflow_dispatch' || inputs.mode == 'check'
+        run: |
+          # 「stateブランチが無い(初回)」と「通信エラー」を区別する。通信エラーで空の状態から始めると、通知済みの記録を失うため、その時はジョブを失敗させる
+          rc=0; git ls-remote --exit-code --heads origin state >/dev/null || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            git fetch --depth=1 origin state
+            git show FETCH_HEAD:state.json > state.json
+          elif [ "$rc" -eq 2 ]; then
+            echo "state ブランチなし(初回)"
+          else
+            echo "::error::state の確認に失敗(終了コード $rc)"; exit 1
+          fi
+
+      - name: 確認する回なら確認する
+        id: run
+        if: github.event_name != 'workflow_dispatch' || inputs.mode == 'check'
+        run: node src/run.mjs check
+
+      - name: 状態を保存する(変わった時だけ・履歴は1コミットに保つ)
+        if: always() && (github.event_name != 'workflow_dispatch' || inputs.mode == 'check') && hashFiles('state.json') != ''
+        run: |
+          if git fetch --depth=1 origin state 2>/dev/null && git show FETCH_HEAD:state.json | cmp -s - state.json; then
+            echo "状態の変更なし"; exit 0
+          fi
+          export GIT_AUTHOR_NAME=teamlab-watch GIT_AUTHOR_EMAIL=teamlab-watch@users.noreply.github.com
+          export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+          blob=$(git hash-object -w state.json)
+          tree=$(printf '100644 blob %s\tstate.json\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" -m "state $(date -u +%FT%TZ)")
+          for i in 1 2 3; do git push --force origin "$commit:refs/heads/state" && break || sleep 5; done
+
+      - name: 定期実行を有効なまま保つ(週1回・60日無活動での自動停止の対策)
+        if: steps.run.outputs.keepalive == 'true'
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/watch.yml/enable"
+
+      - name: 通知済み/監視期間終了なら、この定期実行を止める(無駄な課金を止める)
+        if: steps.run.outputs.done == 'true'
+        run: gh workflow disable watch.yml --repo "${{ github.repository }}"

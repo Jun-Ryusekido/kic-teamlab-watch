@@ -1,0 +1,12 @@
+{
+  "noticeRecipients": ["member1@example.com", "member2@example.com"],
+  "adminRecipient": "admin@example.com",
+  "noticeSubject": "【例】翌月の団体予約が開始されました",
+  "failureSubject": "【例】監視が動いていません",
+  "listHeader": "(例)この順に入力してください。",
+  "ticketNote": "(例)枚数: 各ツアー 大人40枚。",
+  "entries": [
+    { "ref": "SAMPLE_001", "date": "2027-03-06", "time": "09:30～10:00", "tag": "土曜" },
+    { "ref": "SAMPLE_002", "date": "2027-03-10", "time": "10:30～11:00", "tag": "平日" }
+  ]
+}

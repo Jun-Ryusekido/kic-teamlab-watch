@@ -1,0 +1,11 @@
+{
+  "name": "kic-teamlab-watch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "teamLab Planets 団体予約ページの翌月開放を検知してメール通知する監視プログラム(依存パッケージなし・Node 20以上)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
