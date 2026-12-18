@@ -59,6 +59,10 @@ export async function sendMail(config, mail, { apiKey, fetchImpl = fetch, idempo
     body: JSON.stringify({ from: mail.from, to: mail.to, subject: mail.subject, text: mail.text }),
   });
   const body = await res.text();
-  if (!res.ok) throw new Error(`Resend送信失敗 HTTP ${res.status}: ${body.slice(0, 300)}`);
+  if (!res.ok) {
+    // 本文(message)には宛先などが含まれることがあるので、公開ログには出さない。エラーの種類(name)だけ出す
+    let kind = ''; try { kind = String(JSON.parse(body).name || '').replace(/[^\w-]/g, '').slice(0, 40); } catch { /* 本文はJSONでない */ }
+    throw new Error(`Resend送信失敗 HTTP ${res.status}${kind ? ' (' + kind + ')' : ''}`);
+  }
   return body;
 }

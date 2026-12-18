@@ -26,3 +26,23 @@ export function loadConfig(env = process.env) {
   if (env.WATCH_CONFIG_FILE) return parseConfig(fs.readFileSync(env.WATCH_CONFIG_FILE, 'utf8'));
   throw new Error('設定がありません。Secret WATCH_CONFIG_JSON を登録してください(config.example.json を参照)');
 }
+
+/** 公開ログに出してはいけない値(会社の情報)。Secretから取り出した値は GitHub が自動では伏せないため、自分で伏せる */
+export function sensitiveValues(config, env = {}) {
+  const v = [...(config.noticeRecipients || []), config.adminRecipient, config.noticeSubject, config.failureSubject, config.listHeader,
+    ...String(config.ticketNote || '').split(/\r?\n/), env.MAIL_FROM, env.RESEND_API_KEY];
+  for (const e of config.entries || []) v.push(e.ref);
+  // MAIL_FROM は「名前 <アドレス>」の形なので、アドレス部分も別に伏せる
+  const m = /<([^>]+)>/.exec(env.MAIL_FROM || ''); if (m) v.push(m[1]);
+  return [...new Set(v.filter((x) => typeof x === 'string' && x.trim().length >= 3).map((x) => x.trim()))].sort((a, b) => b.length - a.length);
+}
+
+/** 文字列中の機微な値を *** に置き換える関数 */
+export function makeRedactor(values) {
+  return (text) => values.reduce((t, x) => t.split(x).join('***'), String(text));
+}
+
+/** GitHub Actions のログで、以後その値を伏せ字にする命令(1行ずつ) */
+export function maskCommands(values) {
+  return values.flatMap((x) => x.split(/\r?\n/)).filter((x) => x.length >= 3).map((x) => `::add-mask::${x}`);
+}

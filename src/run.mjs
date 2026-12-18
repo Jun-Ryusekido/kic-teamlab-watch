@@ -6,7 +6,7 @@ import { jstParts, shouldCheck } from './schedule.mjs';
 import { parseCalendar } from './parse.mjs';
 import { detect } from './detect.mjs';
 import { buildNoticeMail, buildFailureMail, sendMail } from './mail.mjs';
-import { loadConfig } from './config.mjs';
+import { loadConfig, sensitiveValues, makeRedactor, maskCommands } from './config.mjs';
 export { loadConfig };
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +38,7 @@ export async function fetchPage(url, fetchImpl = fetch) {
 }
 
 /** 1回分の処理。副作用(取得・メール送信)は引数で差し替え可能(テスト用) */
-export async function runOnce({ config, state, now, env, fetchImpl = fetch, log = console.log }) {
+export async function runOnce({ config, state, now, env, fetchImpl = fetch, log = console.log, redact = (x) => x }) {
   const out = { state, sent: [], done: false, keepalive: false, failed: false };
   const at = jstParts(now);
   const sendOpts = { apiKey: env.RESEND_API_KEY, fetchImpl };
@@ -70,7 +70,7 @@ export async function runOnce({ config, state, now, env, fetchImpl = fetch, log 
   try {
     parsed = parseCalendar(await fetchPage(config.url, fetchImpl));
   } catch (e) {
-    state.consecutiveFailures += 1; state.lastError = String(e.message || e);
+    state.consecutiveFailures += 1; state.lastError = redact(String(e.message || e)).slice(0, 300);
     log(`::warning::取得/解析に失敗(${state.consecutiveFailures}回連続): ${state.lastError}`);
     if (state.consecutiveFailures >= config.failureThreshold && !state.failureAlertSentAt) {
       try {
@@ -99,24 +99,46 @@ export async function runOnce({ config, state, now, env, fetchImpl = fetch, log 
   return out;
 }
 
-async function main() {
+/** 公開ログの伏せ字の自己点検(ダミー値だけを使う。手動実行のみ): ::add-mask:: の後は、値をそのまま出しても *** になるはず */
+function selftestLog(env, redactRef) {
+  const config = loadConfig({ WATCH_CONFIG_FILE: path.join(ROOT, 'tests/fixtures/config.dummy.json') });
+  const values = sensitiveValues(config, env);
+  for (const line of maskCommands(values)) console.log(line);
+  redactRef.fn = makeRedactor(values);
+  console.log('[自己点検] 次の行は、ダミーの値を「伏せ字にせず」出力しています。GitHubが *** にしていれば成功:');
+  for (const v of values) console.log(`  生の値: ${v}`);
+  console.log('[自己点検] 次の行は、自前の伏せ字を通した出力です: ' + redactRef.fn(`宛先 ${config.noticeRecipients[0]} / ツアー ${config.entries[0].ref}`));
+  throw new Error(`[自己点検] 例外のメッセージにダミーの値が入った場合: ${config.noticeRecipients[0]} ${config.entries[0].ref}`);
+}
+
+async function main(redactRef) {
   const mode = process.argv[2] || 'check';
-  const config = loadConfig();
   const env = process.env;
+  if (mode === 'selftest-log') return selftestLog(env, redactRef);
+  const config = loadConfig();
+  // 読み込んだ直後に、会社の情報を伏せ字にする(以後のログに出ても *** になる)。さらに自分でも伏せてから出す
+  const values = sensitiveValues(config, env);
+  for (const line of maskCommands(values)) console.log(line);
+  const redact = makeRedactor(values); redactRef.fn = redact;
+  const log = (m) => console.log(redact(m));
   const now = env.WATCH_NOW ? new Date(env.WATCH_NOW) : new Date();
   if (mode === 'test-mail' || mode === 'test-failure-mail') {
     const mail = mode === 'test-mail'
       ? buildNoticeMail(config, { detection: { conditions: [{ label: '(テスト送信)実際の検知ではありません', detail: '送信経路の確認用' }] }, detectedAtText: jstParts(now).text, from: env.MAIL_FROM, test: true })
       : buildFailureMail(config, { failures: 6, lastError: '(テスト送信)', atText: jstParts(now).text, from: env.MAIL_FROM, test: true });
     await sendMail(config, mail, { apiKey: env.RESEND_API_KEY });
-    console.log(`テストメールを管理者宛て(${mail.to.length}件)に送信しました`);
+    log(`テストメールを管理者宛て(${mail.to.length}件)に送信しました`);
     return;
   }
   const stateFile = env.STATE_FILE || path.join(ROOT, 'state.json');
   const state = loadState(stateFile);
-  const out = await runOnce({ config, state, now, env });
+  const out = await runOnce({ config, state, now, env, log, redact });
   saveState(stateFile, out.state);
   if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `done=${out.done}\nkeepalive=${out.keepalive}\n`);
   if (out.failed && env.WATCH_FAIL_ON_MAIL_ERROR !== '0') process.exitCode = 1;
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // 想定外のエラーでも、スタックトレース(値を含みうる)は出さず、伏せ字にした1行だけ出す
+  const ref = { fn: (x) => x };
+  try { await main(ref); } catch (e) { console.log(`::error::${ref.fn(String(e && e.message || e)).slice(0, 300)}`); process.exitCode = 1; }
+}

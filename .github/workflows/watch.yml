@@ -24,10 +24,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'check=通常の確認 / test-mail=テストメール(管理者宛てのみ・件名【テスト】) / test-failure-mail=故障通知のテスト(管理者宛てのみ)'
+        description: 'check=通常の確認 / test-mail=テストメール(管理者宛てのみ・件名【テスト】) / test-failure-mail=故障通知のテスト(管理者宛てのみ) / selftest-log=ログの伏せ字の自己点検(ダミー値のみ)'
         type: choice
         default: check
-        options: [check, test-mail, test-failure-mail]
+        options: [check, test-mail, test-failure-mail, selftest-log]
 
 permissions:
   contents: write   # 状態(state ブランチ)の保存
