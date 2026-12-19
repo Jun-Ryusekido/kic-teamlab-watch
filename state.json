@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "knownMonths": [
+    "2026-12",
+    "2027-01",
+    "2027-02"
+  ],
+  "lastBucketKey": "2026-12-20#30m#10",
+  "lastCheckedAt": "2026-12-19T20:13:12.510Z",
+  "lastSuccessAt": "2026-12-19T20:13:12.510Z",
+  "consecutiveFailures": 0,
+  "lastError": null,
+  "failureAlertSentAt": null,
+  "pendingNotice": null,
+  "notifiedAt": null,
+  "notifiedConditions": null,
+  "lastKeepaliveAt": "2026-12-18T16:11:45.233Z"
+}
