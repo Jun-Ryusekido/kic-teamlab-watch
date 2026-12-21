@@ -165,3 +165,16 @@ test('テストモード(test-mail)のログに宛先のメールアドレスを
   const src = fs.readFileSync(new URL('../src/run.mjs', import.meta.url), 'utf8');
   assert.ok(!/mail\.to\.join/.test(src));
 });
+
+test('確認の空白(定期実行の抜け)を実測して state に残す: 間隔の2.5倍を超えたら数える', async () => {
+  const w = makeWorld(); const st = emptyState(); const logs = [];
+  const run = (t) => runOnce({ config, state: st, now: jst(t), env, fetchImpl: w.fetch, log: (m) => logs.push(m) });
+  await run('2026-12-21 14:10'); await run('2026-12-21 14:20'); // 10分おき: 空白10分=正常
+  assert.equal(st.gapCount, 0); assert.equal(st.lastGapMinutes, 10);
+  await run('2026-12-21 14:50'); // 30分あいた(10分間隔の2.5倍=25分を超える)
+  assert.equal(st.gapCount, 1); assert.equal(st.longestGapMinutes, 30);
+  await run('2026-12-21 20:00'); // 5時間以上
+  assert.equal(st.gapCount, 2); assert.equal(st.longestGapMinutes, 310);
+  assert.ok(logs.filter((l) => l.startsWith('::warning::前回の確認から')).length === 2);
+  await run('2026-12-21 20:10'); assert.equal(st.gapCount, 2);
+});

@@ -87,5 +87,5 @@ test('実際の起動(別プロセス): 設定の誤り・想定外の例外で�
 });
 
 test('state.json の項目は、決まったキーだけ(会社の情報を入れる場所がない)', () => {
-  assert.deepEqual(Object.keys(emptyState()).sort(), ['consecutiveFailures', 'failureAlertSentAt', 'knownMonths', 'lastBucketKey', 'lastCheckedAt', 'lastError', 'lastKeepaliveAt', 'lastSuccessAt', 'notifiedAt', 'notifiedConditions', 'pendingNotice', 'version'].sort());
+  assert.deepEqual(Object.keys(emptyState()).sort(), ['consecutiveFailures', 'failureAlertSentAt', 'gapCount', 'lastGapMinutes', 'longestGapMinutes', 'knownMonths', 'lastBucketKey', 'lastCheckedAt', 'lastError', 'lastKeepaliveAt', 'lastSuccessAt', 'notifiedAt', 'notifiedConditions', 'pendingNotice', 'version'].sort());
 });

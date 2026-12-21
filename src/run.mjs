@@ -15,6 +15,7 @@ export const emptyState = () => ({
   version: 1, knownMonths: [], lastBucketKey: null, lastCheckedAt: null, lastSuccessAt: null,
   consecutiveFailures: 0, lastError: null, failureAlertSentAt: null,
   pendingNotice: null, notifiedAt: null, notifiedConditions: null, lastKeepaliveAt: null,
+  gapCount: 0, longestGapMinutes: 0, lastGapMinutes: 0,
 });
 
 export function loadState(file) {
@@ -67,6 +68,15 @@ export async function runOnce({ config, state, now, env, fetchImpl = fetch, log 
   // 3) 今回は確認する回か
   if (!gate.check) { log(`確認しない(${gate.reason}) JST ${at.text}`); return out; }
   log(`確認する(${gate.reason}) JST ${at.text}`);
+  // 前回の確認からの空白(定期実行の遅れ・抜けの実測)。間隔の2.5倍を超えたら「抜け」として数える
+  if (state.lastCheckedAt) {
+    const gap = Math.round((now - new Date(state.lastCheckedAt)) / 60000);
+    state.lastGapMinutes = gap;
+    if (gap > gate.intervalMin * 2.5) {
+      state.gapCount = (state.gapCount || 0) + 1; state.longestGapMinutes = Math.max(state.longestGapMinutes || 0, gap);
+      log(`::warning::前回の確認から${gap}分あいた(今の間隔は${gate.intervalMin}分)。起動の遅れ・抜けの可能性`);
+    }
+  }
   state.lastBucketKey = gate.bucketKey; state.lastCheckedAt = now.toISOString();
   if (!state.lastKeepaliveAt || now - new Date(state.lastKeepaliveAt) > 7 * 86400e3) { out.keepalive = true; state.lastKeepaliveAt = now.toISOString(); }
 
