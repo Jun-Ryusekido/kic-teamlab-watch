@@ -18,4 +18,4 @@
 1. **JUN**: 外部トリガー(cron-job.org)の設定を12/25までに行う(GitHubのfine-grained PAT〔Actions: Read and write・このリポジトリのみ〕→ 5分おきのPOSTで `watch.yml` の dispatches を呼ぶ)。設定後、`lastCheckedAt` が5〜10分おきに進むことを確認する。
 2. **JUN**: 12/25に ResendのDNS(送信用サブドメイン)を追加し、`RESEND_API_KEY`・`MAIL_FROM` を登録 → `test-mail`(管理者宛てのみ・件名【テスト】)。
 3. **JUN**: selftest-log(10:01 JST)の失敗通知メールが届いたか確認。Settings → Notifications → Actions の設定も確認。
-4. **移行調査(Actionsを使わない構成: Cloudflare Workers Cron)は未実施**(調べるだけ・作らない)。調査項目: メール送信と認証情報、stateの置き場所、日付ゲートの流用、必要な作業の分担。
+4. **移行調査(Actionsを使わない構成: Cloudflare Workers Cron)は実施済み(2026-12-23・調べるだけ・コードは未作成)**。結論: 移植できる見込み。pure な `schedule/parse/detect/mail` は流用可。`config.mjs`・`run.mjs` が `node:fs` 等を読むので、核(`runOnce`)を切り出す必要がある。stateはKV(1キー)に置き換える。Freeで足りる見込み(cron 1本・KV書込288回/日<1,000)。未確認: Workers上での実測(CPU 10ms/回の枠・AbortSignal.timeout・KVの反映遅れ)、cronの遅延の実績。失敗通知(Actionsの赤い実行→GitHubメール)に相当する仕組みは、別途設計が必要。着手はJUNの判断待ち。
