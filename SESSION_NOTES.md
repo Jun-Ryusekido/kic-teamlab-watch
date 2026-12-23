@@ -13,9 +13,12 @@
 - **定期実行の抜け(事実)**: schedule は約2.5日で16回(期待の約1割)・失敗0・起動されていない。12/21〜12/23 も数時間〜最長506分の空白が続く。実行者は Jun-Ryusekido。手動実行(`workflow_dispatch`)は約1〜15秒で動く。
 - **自己再起動は採らない**: GitHubの追加利用規約(Actions)が、ソフトウェアプロジェクトと無関係な用途・サーバーに不釣り合いな負荷・常駐を禁じるため。cronの定期実行にもグレーな点は残る。
 - **selftest-log**: 2026-12-23 10:01:28 JST に手動実行 → 10:01:40 に失敗で終了(想定どおり。ダミー値はログで `***`)。失敗通知メールが届くかは、JUNの受信箱でしか確認できない(実行時刻 10:01 JST)。
+- **失敗通知メール(確認済み・2026-12-23)**: selftest-log(10:01 JST に実行)の失敗通知が、10:02 に jr@ へ届いた(件名 `Run failed: teamlab-watch - main (2fde389)`)。GitHub側の失敗通知は、3月検知でメール送信に失敗した回の知らせの**予備として残す**。
+- **claude.ai側の毎時の定期タスク**: 実在と有効を確認済み(毎時9分)。ただし、3月開放時にメール通知が実際に届くことは**未確認**。
+- **Cloudflare Workers への移行は見送り(JUN判断・2026-12-23)**: 着手しない。再開する場合は、下の調査結果を参照。
 
-## 残タスク
 1. **JUN**: 外部トリガー(cron-job.org)の設定を12/25までに行う(GitHubのfine-grained PAT〔Actions: Read and write・このリポジトリのみ〕→ 5分おきのPOSTで `watch.yml` の dispatches を呼ぶ)。設定後、`lastCheckedAt` が5〜10分おきに進むことを確認する。
 2. **JUN**: 12/25に ResendのDNS(送信用サブドメイン)を追加し、`RESEND_API_KEY`・`MAIL_FROM` を登録 → `test-mail`(管理者宛てのみ・件名【テスト】)。
-3. **JUN**: selftest-log(10:01 JST)の失敗通知メールが届いたか確認。Settings → Notifications → Actions の設定も確認。
-4. **移行調査(Actionsを使わない構成: Cloudflare Workers Cron)は実施済み(2026-12-23・調べるだけ・コードは未作成)**。結論: 移植できる見込み。pure な `schedule/parse/detect/mail` は流用可。`config.mjs`・`run.mjs` が `node:fs` 等を読むので、核(`runOnce`)を切り出す必要がある。stateはKV(1キー)に置き換える。Freeで足りる見込み(cron 1本・KV書込288回/日<1,000)。未確認: Workers上での実測(CPU 10ms/回の枠・AbortSignal.timeout・KVの反映遅れ)、cronの遅延の実績。失敗通知(Actionsの赤い実行→GitHubメール)に相当する仕組みは、別途設計が必要。着手はJUNの判断待ち。
+3. ~~selftest-log の失敗通知メールの確認~~ **完了**(10:02 JST に届いた。上の確定した内容)。
+4. (見送り)**移行調査(Actionsを使わない構成: Cloudflare Workers Cron)は実施済み(2026-12-23・調べるだけ・コードは未作成)**。結論: 移植できる見込み。pure な `schedule/parse/detect/mail` は流用可。`config.mjs`・`run.mjs` が `node:fs` 等を読むので、核(`runOnce`)を切り出す必要がある。stateはKV(1キー)に置き換える。Freeで足りる見込み(cron 1本・KV書込288回/日<1,000)。未確認: Workers上での実測(CPU 10ms/回の枠・AbortSignal.timeout・KVの反映遅れ)、cronの遅延の実績。失敗通知(Actionsの赤い実行→GitHubメール)に相当する仕組みは、別途設計が必要。**JUNが見送りを決定(着手しない)**。
+5. **JUN(任意)**: claude.ai側の毎時タスクが、3月開放時に実際にメール通知を送れるかの確認(未確認)。
