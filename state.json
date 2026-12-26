@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "knownMonths": [
+    "2026-12",
+    "2027-01",
+    "2027-02",
+    "2027-03"
+  ],
+  "lastBucketKey": "2026-12-27#5m#82",
+  "lastCheckedAt": "2026-12-26T21:50:21.505Z",
+  "lastSuccessAt": "2026-12-26T05:15:23.815Z",
+  "consecutiveFailures": 0,
+  "lastError": null,
+  "failureAlertSentAt": null,
+  "pendingNotice": {
+    "detection": {
+      "opened": true,
+      "conditions": [
+        {
+          "id": "text",
+          "label": "(a)「2027年3月」の文字がページに出現",
+          "detail": "カレンダーの月見出しに出現"
+        },
+        {
+          "id": "new-month",
+          "label": "(c) 前回までに無かった月が増えた",
+          "detail": "2026年12月・2027年1月・2027年2月 → 新しく 2027年3月"
+        }
+      ],
+      "newMonths": [
+        "2027-03"
+      ]
+    },
+    "detectedAtText": "2026/12/26 14:15"
+  },
+  "notifiedAt": null,
+  "notifiedConditions": null,
+  "lastKeepaliveAt": "2026-12-25T16:15:23.350Z",
+  "gapCount": 9,
+  "longestGapMinutes": 506,
+  "lastGapMinutes": 5
+}
